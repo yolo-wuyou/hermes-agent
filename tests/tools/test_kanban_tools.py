@@ -546,6 +546,39 @@ def _make_goal_mode_worker_env(monkeypatch, tmp_path):
     return goal_task_id
 
 
+@pytest.mark.parametrize("verdict", ["blocked", "continue"])
+def test_goal_rejection_guides_worker_to_request_scope_update(monkeypatch, tmp_path, verdict):
+    from hermes_cli import kanban_db as kb
+    from hermes_cli import kanban_db_connect as kbc
+    from tools import kanban_tools as kt
+
+    tid = _make_goal_mode_worker_env(monkeypatch, tmp_path)
+    with kbc.connect_closing() as conn:
+        kb.add_comment(conn, tid, author="owner", body="Drop X from the scope.")
+        task = kb.get_task(conn, tid)
+
+    goals = []
+
+    def judge(goal, last_response):
+        goals.append(goal)
+        return verdict, "X is missing", False, None, False
+
+    monkeypatch.setattr(kt, "_goal_judge_available", lambda: True)
+    monkeypatch.setattr(kt, "judge_goal", judge)
+
+    error = json.loads(kt._handle_complete({"summary": "Owner dropped X in a comment."}))["error"]
+    assert goals == [f"{task.title}\n\n{task.body}"]
+    assert "X is missing" in error
+    assert "kanban_edit" not in error
+    assert "title" in error and "body" in error and "comments" in error
+    assert "kanban_block" in error and "needs_input" in error
+
+    result = json.loads(kt._handle_block({
+        "kind": "needs_input", "reason": "Please remove X from the card body.",
+    }))
+    assert (result["status"], result["block_kind"]) == ("blocked", "needs_input")
+
+
 def test_block_goal_mode_rejects_missing_kind(monkeypatch, tmp_path):
     """A goal_mode worker calling kanban_block with no kind must not be able
     to use it as an unguarded escape from the goal loop (Issue #38696,

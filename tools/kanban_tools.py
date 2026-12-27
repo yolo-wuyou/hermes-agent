@@ -480,16 +480,20 @@ def _goal_judge_available() -> bool:
 
 
 # Per-tool guidance for a judge rejection: verdict -> message. ``{reason}``/``{tid}`` are filled in.
+_GOAL_SOURCE = "The judge takes the goal from the card title and body, not comments."
+
 _GOAL_GATE_MESSAGES = {
     "kanban_complete": {
         "blocked": (
-            "Goal completion rejected: judge ruled the goal unachievable — {reason}. The task "
-            "will NOT complete silently. Either re-scope the task with kanban_edit, or record "
-            "the block with kanban_block and hand the decision to a human / reviewer."),
+            f"Goal completion rejected: judge ruled the goal unachievable — {{reason}}. {_GOAL_SOURCE} "
+            "Call kanban_block with kind='needs_input' and explain the blocker in the reason. "
+            "If the scope changed in comments, ask the owner to update the card body before unblocking."),
         "continue": (
-            "Goal completion rejected by judge: {reason}. To proceed, either: (1) provide "
-            "explicit acceptance evidence in your summary matching the task's criteria, or (2) "
-            "create continuation tasks with parents=[{tid}] and keep this task alive.")},
+            f"Goal completion rejected by judge: {{reason}}. {_GOAL_SOURCE} "
+            "If the scope changed in comments, use kanban_block with kind='needs_input' "
+            "and a reason asking the owner to update the card body. "
+            "Otherwise, provide evidence in your summary matching the task's criteria "
+            "or create continuation tasks with parents=[{tid}] and keep this task alive.")},
     "kanban_request_review": {
         "blocked": (
             "Goal review handoff rejected: judge ruled the goal unachievable — {reason}. "
