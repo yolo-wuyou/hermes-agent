@@ -161,6 +161,7 @@ def _question(f: FormField, header: str, error: str) -> dict:
     choices = _choices(f)
     return {
         "question": text,
+        "skippable": not f.required or f.default is not None,
         "choices": choices,
         "choices_offered": choices,
         "multi_select": f.kind == "multi" and bool(choices),
