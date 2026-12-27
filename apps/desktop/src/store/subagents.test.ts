@@ -127,6 +127,21 @@ describe('subagent store', () => {
     expect(listFor('live').map(item => item.id)).toEqual(['sa-1'])
   })
 
+  it('counts a split failure once across live events and snapshots, keeping other calls and tasks', () => {
+    const task = { goal: 'Review', status: 'error', task_index: 0 }
+    upsertSubagent('s1', { ...task, delegation_id: 'deleg_a', subagent_id: 'child' }, true, 'subagent.complete')
+    const failures = [
+      { ...task, delegation_id: 'deleg_a-1' },
+      { ...task, delegation_id: 'deleg_a-2', task_index: 1 },
+      { ...task, delegation_id: 'deleg_b-1' }
+    ]
+    reconcileSubagentSnapshot('s1', [], failures)
+    reconcileSubagentSnapshot('s1', [], failures)
+
+    expect(failedSubagentCount(listFor('s1'))).toBe(3)
+    expect(listFor('s1').map(row => row.id)).toEqual(['child', 'delegation:deleg_a-2:1', 'delegation:deleg_b-1:0'])
+  })
+
   it('builds parent/child trees', () => {
     upsertSubagent('s1', { goal: 'parent', status: 'running', subagent_id: 'p', task_index: 0 })
     upsertSubagent('s1', { goal: 'child', parent_id: 'p', status: 'queued', subagent_id: 'c', task_index: 1 })

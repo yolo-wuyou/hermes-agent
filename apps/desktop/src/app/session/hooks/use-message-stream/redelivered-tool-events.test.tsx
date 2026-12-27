@@ -7,6 +7,9 @@ import type { GatewayEventName } from '@hermes/shared'
 import { act, cleanup } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
+import { delegateRowsFromCall, mergeDelegateRows } from '@/components/assistant-ui/tool/delegate-model'
+import { $subagentsBySession, clearSessionSubagents } from '@/store/subagents'
+
 import { type MessageStreamHarness, renderMessageStream } from './test-harness'
 
 const SID = 'redelivered-tool-events-session'
@@ -56,6 +59,33 @@ describe('a re-delivered event for a call this turn already finished', () => {
 
   afterEach(() => {
     cleanup()
+    clearSessionSubagents(SID)
+  })
+
+  it.each([true, false])('keeps pending tasks parked on dispatch (args echoed: %s)', echoArgs => {
+    event('message.start', 100)
+    start(101)
+    event('tool.start', 101.5, { args: { goal: 'Other work' }, name: 'delegate_task', tool_id: `${CALL}:other` })
+    const receipt = {
+      count: 3,
+      goals,
+      inline_results: [{ status: 'ok', task_index: 3 }],
+      mode: 'background',
+      refused: [{ error: 'unavailable', status: 'error', task_index: 4 }],
+      status: 'dispatched'
+    }
+    event('tool.complete', 102, {
+      ...(echoArgs ? { args } : {}),
+      name: 'delegate_task',
+      result: JSON.stringify(receipt),
+      tool_id: CALL
+    })
+
+    const card = delegateRowsFromCall(args, receipt, CALL)
+    const live = $subagentsBySession.get()[SID] ?? []
+    const merged = mergeDelegateRows(card, live, CALL)
+    expect(merged.map(row => row.status)).toEqual(['dispatched', 'dispatched', 'dispatched', 'completed', 'failed'])
+    expect(live.map(row => row.goal)).toEqual(['Other work'])
   })
 
   for (const seal of ['none', 'after-tools', 'before-tools'] as const) {

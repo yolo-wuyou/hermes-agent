@@ -364,6 +364,9 @@ const firstString = (...candidates: unknown[]): string => {
   return ''
 }
 
+export const delegateToolKey = (payload: GatewayEventPayload) =>
+  `delegate-tool:${payload.tool_id || payload.tool_call_id || payload.id || 'delegate_task'}:`
+
 export function delegateTaskPayloads(
   payload: GatewayEventPayload | undefined,
   phase: 'running' | 'complete',
@@ -379,8 +382,14 @@ export function delegateTaskPayloads(
   const tasks = rawTasks.length ? rawTasks.map(parseMaybeRecord) : [args]
   const resultStatus = typeof result.status === 'string' ? result.status.toLowerCase() : ''
   const failedResult = Boolean(payload.error) || ['timeout', 'error', 'failed', 'failure'].includes(resultStatus)
+  // A dispatch receipt settles the tool, not its children. The card reads any
+  // inline results and refusals directly from the receipt by task index.
+  if (phase === 'complete' && resultStatus === 'dispatched' && !failedResult) {
+    return []
+  }
+
   const status = phase === 'complete' ? (failedResult ? 'failed' : 'completed') : 'running'
-  const toolId = payload.tool_id || payload.tool_call_id || payload.id || 'delegate_task'
+  const toolKey = delegateToolKey(payload)
   const progressText = firstString(payload.preview, payload.message, payload.context)
 
   const eventType =
@@ -399,7 +408,7 @@ export function delegateTaskPayloads(
       duration_seconds: payload.duration_s,
       goal,
       status,
-      subagent_id: `delegate-tool:${toolId}:${index}`,
+      subagent_id: `${toolKey}${index}`,
       summary: summary || undefined,
       task_count: tasks.length,
       task_index: index,

@@ -51,7 +51,7 @@ import { $connection } from '@/store/session'
 import { runtimeSessionOwner } from '@/store/session-states'
 import { broadcastSessionsChanged } from '@/store/session-sync'
 import { registerStreamDeltaFlush } from '@/store/stream-delta-flush'
-import { upsertSubagent } from '@/store/subagents'
+import { pruneDelegateFallbackSubagents, upsertSubagent } from '@/store/subagents'
 import { $todosBySession, setSessionTodos } from '@/store/todos'
 import { broadcastTranscriptChanged } from '@/store/transcript-sync'
 import { $voicePlayback } from '@/store/voice-playback'
@@ -74,7 +74,13 @@ import { handleServerRequest as dispatchServerRequest } from './gateway-event/se
 import { bindReceiptUserRows, hasMissingReceiptUserRow } from './receipt-user-rows'
 import { currentResponseParts, mergeCurrentResponseText } from './response-parts'
 import { admitSegmentDelta, admitSegmentSeal, type SegmentCursor, type SegmentStamp } from './segment-identity'
-import { completionErrorText, delegateTaskPayloads, isContentPolicyRefusal, streamFlushFloor } from './utils'
+import {
+  completionErrorText,
+  delegateTaskPayloads,
+  delegateToolKey,
+  isContentPolicyRefusal,
+  streamFlushFloor
+} from './utils'
 
 function shouldHydrateCompletedTurn({
   adoptedRunningTurn,
@@ -811,8 +817,13 @@ export function useMessageStream({
         }
       }
 
-      if (!nativeSubagentSessionsRef.current.has(sessionId)) {
-        for (const subagentPayload of delegateTaskPayloads(payload, phase, sourceEventType)) {
+      if (payload?.name === 'delegate_task' && !nativeSubagentSessionsRef.current.has(sessionId)) {
+        const updates = delegateTaskPayloads(payload, phase, sourceEventType)
+        if (!updates.length) {
+          // Placeholders from tool.start would otherwise override the dispatch receipt.
+          pruneDelegateFallbackSubagents(sessionId, delegateToolKey(payload))
+        }
+        for (const subagentPayload of updates) {
           upsertSubagent(
             sessionId,
             subagentPayload,

@@ -526,12 +526,13 @@ export function reconcileSubagentSnapshot(
   for (const payload of failedDelegations) {
     const id = failedDelegationId(payload)
     const delegationId = str(payload.delegation_id)
+    const call = subagentCallKey({ delegationId, id })
     const taskIndex = num(payload.task_index) ?? 0
 
     if (
       !delegationId ||
       isRetired(retired, id, delegationId, false) ||
-      next.some(item => item.id === id || (item.delegationId === delegationId && item.taskIndex === taskIndex))
+      next.some(item => item.id === id || (call && item.taskIndex === taskIndex && subagentCallKey(item) === call))
     ) {
       continue
     }
@@ -661,7 +662,7 @@ export function pruneFinishedSessionSubagents(sid: string) {
   setSessionSubagents(sid, list, next)
 }
 
-export function pruneDelegateFallbackSubagents(sid: string) {
+export function pruneDelegateFallbackSubagents(sid: string, toolKey?: string) {
   const map = $subagentsBySession.get()
   const list = getSubagentsForSession(map, sid)
 
@@ -669,7 +670,9 @@ export function pruneDelegateFallbackSubagents(sid: string) {
     return
   }
 
-  const next = list.filter(item => !item.id.startsWith('delegate-tool:'))
+  const next = list.filter(
+    item => !item.id.startsWith('delegate-tool:') || (toolKey && subagentCallKey(item) !== toolKey)
+  )
 
   if (next.length === list.length) {
     return
