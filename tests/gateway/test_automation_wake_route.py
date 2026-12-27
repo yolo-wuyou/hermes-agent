@@ -7,6 +7,7 @@ import pytest
 from gateway.config import Platform, PlatformConfig
 from gateway.platforms.event import MessageEvent
 from gateway.session import SessionSource
+from gateway.session_automation import admit_route_wake, move_route_wakes
 from gateway.session_identity import replace_source
 from persistence.conversation.lineage import CompressionChild
 from persistence.conversation.messages import NewMessage
@@ -14,6 +15,25 @@ from persistence.core.errors import AuthorityRefusal
 from tests.fixtures.storage_seed import seed_messages, seed_session
 from tests.gateway.test_automation_compression_media import _admit_human, _discord_owner
 from tests.gateway.test_automation_notification_category import _SOURCE, _authority, _native_owner
+
+
+@pytest.mark.asyncio
+async def test_malformed_wake_id_does_not_strand_a_later_route_wake(tmp_path, monkeypatch):
+    runner, authority, adapter, source, metadata = await _native_owner(tmp_path, monkeypatch, 'human-1')
+    try:
+        route, old = metadata['gateway_session_key'], metadata['gateway_session_id']
+        notice = MessageEvent(text='notice', source=source, internal=True, metadata=dict(metadata))
+        await authority.admit_automation(adapter, notice, '[nope')
+        assert await admit_route_wake(runner, adapter, source, 'tick', 'loop-tick')
+
+        fresh = runner.session_store.reset_session(route)
+        await move_route_wakes(runner, route, old)
+
+        admissions = authority.persistence.admissions
+        assert any(r.request_id == '[nope' and r.status == 'queued' for r in admissions.list(session_id=old))
+        assert [r.payload['text'] for r in admissions.list(session_id=fresh.session_id)] == ['tick']
+    finally:
+        runner.session_store.close_all_db_handles()
 
 
 @pytest.mark.asyncio
@@ -417,7 +437,6 @@ async def test_consecutive_route_wakes_on_a_shared_route_keep_landing(tmp_path, 
     """A /loop or Kanban wake names no requester (``admit_route_wake``): on a shared group route the
     second tick borrows the first tick's own automation envelope, exactly as before the reset
     fallback existed, instead of being refused ``not_found`` until someone speaks again."""
-    from gateway.session_automation import admit_route_wake
     fields = {**_SOURCE, 'chat_type': 'group', 'thread_id': None}
     runner, authority, adapter, source, metadata = await _native_owner(
         tmp_path, monkeypatch, 'human-1', fields, group_sessions_per_user=False)

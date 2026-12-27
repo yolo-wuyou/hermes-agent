@@ -621,14 +621,18 @@ def _identity_origin(descriptor):
 GOAL_WAKE = 'goal-continuation'
 
 
+def _wake_identity_parts(request_id):
+    try:
+        return json.loads(request_id) if isinstance(request_id, str) and request_id.startswith('[') else None
+    except ValueError:
+        return None
+
+
 def goal_wake_round(request_id):
     """``(is a /goal continuation wake, its goal round or None)``, read from the admission identity
     ``route_wake_identity`` gave it (``[producer, route, '<round>:<nonce>']``). A wake admitted before
     rounds were recorded carries a bare nonce and reads as round ``None``."""
-    try:
-        parts = json.loads(request_id) if isinstance(request_id, str) and request_id.startswith('[') else None
-    except ValueError:
-        return False, None
+    parts = _wake_identity_parts(request_id)
     if not isinstance(parts, list) or len(parts) != 3 or parts[0] != GOAL_WAKE or not isinstance(parts[2], str):
         return False, None
     head, sep, _nonce = parts[2].partition(':')
@@ -871,7 +875,7 @@ async def move_route_wakes(runner, session_key, old_session_id):
     actor = SessionActor('messaging-control', authority.profile_id, frozenset({'session:submit', 'session:control'}), 'reset')
     for row in rows:
         automation = row.payload.get('native_text_v1', {}).get('automation', {})
-        identity = json.loads(row.request_id) if automation and row.request_id.startswith('[') else None
+        identity = _wake_identity_parts(row.request_id) if automation else None
         if (row.status != 'queued' or row.principal_id != 'automation:' + session_key
                 or not isinstance(identity, list) or identity[:1] not in ([p] for p in _ROUTE_WAKE_PRODUCERS)):
             continue
