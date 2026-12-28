@@ -344,6 +344,25 @@ def test_review_fork_inherits_prefill_and_provider_routing():
     assert init_kwargs.get("provider_sort") == agent.provider_sort
 
 
+def test_same_model_review_keeps_named_provider_vision_override():
+    import run_agent
+    from agent.background_review import _fork_init_kwargs
+    from agent.image_routing import _lookup_supports_vision
+
+    parent = _make_agent_stub(run_agent.AIAgent)
+    parent.provider = "custom"
+    parent.requested_provider = "studio"
+    cfg = {"providers": {
+        "custom": {"models": {parent.model: {"supports_vision": False}}},
+        "studio": {"models": {parent.model: {"supports_vision": True}}},
+    }}
+    fork = _fork_init_kwargs(parent, {}, routed=False, max_iterations=1)
+    assert _lookup_supports_vision(
+        fork["provider"], fork["model"], cfg,
+        requested_provider=fork.get("requested_provider") or fork["provider"],
+    ) is True
+
+
 def test_review_fork_pins_session_start_and_session_id():
     """Defensive complement to cached-system-prompt inheritance.
 
@@ -399,6 +418,7 @@ def test_routed_review_fork_does_not_inherit_reasoning_config():
     import agent.background_review as bg_review
 
     agent_stub = _make_agent_stub(run_agent.AIAgent)
+    agent_stub.requested_provider = "studio"
 
     captured = {}
     _Recorder = _make_recorder_class(captured)
@@ -439,6 +459,7 @@ def test_routed_review_fork_does_not_inherit_reasoning_config():
     # gate — a future refactor hoisting any of them out of the gate must
     # fail here, not silently ship parent-only context to a foreign model.
     for _gated in (
+        "requested_provider",
         "ephemeral_system_prompt",
         "prefill_messages",
         "providers_allowed",
