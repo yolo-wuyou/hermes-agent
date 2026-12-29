@@ -539,16 +539,22 @@ def _require_installed_plugin(name: str, plugins_dir: Path, console) -> Path:
     return target
 
 
-def _unknown_plugin_message(name: str, *, downloaded_only: bool = False, entries=None) -> Text:
-    """``No plugin named ...`` (or an ambiguity error naming every match) with the exact-name rule."""
-    if entries is None:
-        entries = _discover_all_plugins(for_maintenance=True) if downloaded_only else _discover_all_plugins()
-    from hermes_cli.left_core_migration import legacy_plugin_alias, moved_plugin_hint
+def _ambiguous_plugin_matches(name: str, entries, *, downloaded_only: bool = False) -> list:
+    """Candidates for a failed lookup, in the resolver's manifest-before-leaf order."""
+    from hermes_cli.left_core_migration import legacy_plugin_alias
     target = legacy_plugin_alias(name) or name
     ambiguous = [entry for entry in entries if target == entry[0]]
     if len(ambiguous) <= 1:
         ambiguous = _leaf_matches(entries, name, for_maintenance=downloaded_only)
-    if len(ambiguous) > 1:
+    return ambiguous if len(ambiguous) > 1 else []
+
+
+def _unknown_plugin_message(name: str, *, downloaded_only: bool = False, entries=None) -> Text:
+    """``No plugin named ...`` (or an ambiguity error naming every match) with the exact-name rule."""
+    if entries is None:
+        entries = _discover_all_plugins(for_maintenance=True) if downloaded_only else _discover_all_plugins()
+    from hermes_cli.left_core_migration import moved_plugin_hint
+    if ambiguous := _ambiguous_plugin_matches(name, entries, downloaded_only=downloaded_only):
         listing = ", ".join(f"{e[5]} ({e[4]})" for e in ambiguous)
         message = _literal(f"Ambiguous plugin name '{name}'.", "red")
         return message.append(f" Matches multiple plugins: {listing}. Use the full key (e.g. `{ambiguous[0][5]}`).")
@@ -1399,9 +1405,14 @@ def dashboard_set_agent_plugin_enabled(name: str, *, enabled: bool, force: bool 
     (the loader never matches a bare leaf, and a stale key in ``disabled`` outranks a manifest-name
     entry in ``enabled`` — so writing the raw identifier reported success while the plugin stayed off).
     *force* disables it even while it runs a profile elsewhere."""
-    key = _resolve_plugin_key(name)
-    if key is None:
+    entries = _discover_all_plugins()
+    entry = _find_plugin_entry(name, entries=entries)
+    if entry is None:
+        if matches := _ambiguous_plugin_matches(name, entries):
+            keys = ", ".join(row[5] for row in matches)
+            return {"ok": False, "error": f"Ambiguous plugin name '{name}'. Use a full key: {keys}."}
         return {"ok": False, "error": f"Plugin '{name}' is not installed or bundled."}
+    key = entry[5]
     from hermes_cli.plugins_admission import AdmissionRefused
 
     try:

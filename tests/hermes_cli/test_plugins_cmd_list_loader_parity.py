@@ -690,6 +690,23 @@ def test_remove_shadowed_install_forgets_its_name(plugin_home, monkeypatch):
     assert other.exists()
 
 
+@pytest.mark.parametrize("query", ["shared", "same-leaf"])
+def test_dashboard_toggle_reports_ambiguous_keys_without_paths(plugin_home, query):
+    home, _, enable = plugin_home
+    keys = ("one/same-leaf", "two/same-leaf")
+    for key in keys:
+        _write_plugin(home / "plugins", key, "name: shared\n")
+    enable(*keys)
+    before = (home / "config.yaml").read_bytes()
+
+    result = plugins_cmd.dashboard_set_agent_plugin_enabled(query, enabled=False)
+    assert not result["ok"]
+    assert "Ambiguous" in result["error"]
+    assert all(key in result["error"] for key in keys)
+    assert str(home) not in result["error"]
+    assert (home / "config.yaml").read_bytes() == before
+
+
 def test_install_ambiguity_ignores_project_names(plugin_home, monkeypatch):
     home, project, _ = plugin_home
     monkeypatch.setenv("HERMES_ENABLE_PROJECT_PLUGINS", "1")
